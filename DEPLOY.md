@@ -17,9 +17,13 @@
    ```
    Puis éditer `.env` :
    - `DOMAIN` → votre nom de domaine.
-   - `API_KEY` → générer une vraie valeur secrète avec `openssl rand -base64 32`.
-3. Démarrer :
+   - `PMS_ADMIN_PASSWORD` → définir un mot de passe d'au moins 12 caractères
+     pour le premier démarrage d'une base vide. Le nom initial est `PMS_ADMIN_NAME` (défaut : Admin).
+   - `PMS_TABLET_PAIR_PASSWORD` (optionnel) → secret d'association des tablettes.
+   - `MONGODB_URI` (optionnel) → laisser vide pour SQLite.
+3. Vérifier la configuration sans afficher les secrets, puis démarrer :
    ```
+   docker compose config --quiet
    docker compose up -d --build
    ```
 4. Caddy obtient automatiquement un certificat HTTPS (Let's Encrypt) pour votre domaine —
@@ -59,25 +63,47 @@ installation au redémarrage suivant) — plus besoin de redistribuer un install
 Aucune action requise sur les PC — sauf la toute première installation, qui doit être faite
 manuellement une fois (voir section précédente).
 
-## Sauvegardes
+## Sauvegardes et restauration
 
-Planifier `scripts/backup-db.sh` en cron quotidien sur le VPS :
-```
-0 3 * * * cd /chemin/vers/ziadapalaceoriginal && BACKUP_DIR=/backups ./scripts/backup-db.sh
+### VPS Docker Compose avec SQLite
+
+Planifier la sauvegarde du volume SQLite en cron depuis le dossier du projet :
+```sh
+0 3 * * * cd /chemin/vers/ziaida && BACKUP_DIR=/backups sh scripts/backup-db.sh
 ```
 
-Restauration :
-```
-gunzip -c /backups/ziada-palace_XXXXXXXX.db.gz > /tmp/restore.db
-docker compose cp /tmp/restore.db app:/app/data/ziada-palace.db
-docker compose restart app
-```
+Le script crée un instantané cohérent même pendant les écritures, vérifie son
+intégrité, puis conserve 30 jours de sauvegardes. L'archive contient les mots de
+passe hachés : limiter les accès et garder une copie chiffrée hors serveur.
+
+Pour restaurer :
+1. Décompresser l'archive dans un environnement **isolé** et tester l'intégrité,
+   la présence des réservations et factures, et la connexion d'un compte autorisé.
+2. Pour une restauration réelle, prévoir une fenêtre de maintenance et créer
+   une sauvegarde de l'état actuel. Arrêter le service app avec
+   `docker compose stop app`.
+3. Connecter le volume à un conteneur de maintenance. Conserver le fichier
+   `ziada-palace.db` d'origine ainsi que ses éventuels fichiers `-wal` et
+   `-shm` ensemble dans un dossier de retour arrière. Installer la copie validée
+   sous `/app/data/ziada-palace.db`, sans réutiliser le WAL ou SHM de l'ancienne base.
+4. Redémarrer le service et vérifier le parcours métier. En cas d'échec,
+   arrêter de nouveau le service avant de remettre les fichiers d'origine.
+
+### Render ou VPS avec MongoDB
+
+Le script SQLite ne sauvegarde pas MongoDB. Prévoir un instantané Atlas ou un
+export MongoDB complet couvrant notamment l'état et les collections
+d'authentification, puis tester la restauration sur une base isolée.
+Le script PowerShell d'export de l'état est uniquement compatible avec les
+versions historiques à clé API : il ne sauvegarde pas les identifiants
+d'authentification et ne remplace pas la sauvegarde MongoDB.
 
 ## Sécurité
 
 - Le port de la base de données n'est **jamais** exposé publiquement (le service `app` n'a
   qu'un `expose: 3000` interne à Docker, aucun `ports:` public — seul Caddy est exposé sur 80/443).
-- L'API `/api/state` et `/api/events` exigent la clé `API_KEY` — sans elle, tout appel renvoie 401.
+- Les routes d'état exigent une session autorisée ; ne jamais utiliser une clé d'accès partagée dans le navigateur.
+  Voir `UPGRADE-SECURITY.md` pour la migration d'une installation existante.
 - Les mots de passe des comptes sont hachés (bcrypt) et stockés dans une table séparée
   (`account_auth`), jamais dans le blob d'état général — voir `server/db-sqlite.js`. Une
   migration automatique bascule tout ancien mot de passe en clair vers ce stockage haché

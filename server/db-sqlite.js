@@ -103,4 +103,15 @@ async function connect() {
   console.log('Base de données locale SQLite prête (' + path.join(dataDir, 'ziada-palace.db') + ').');
 }
 
-module.exports = { connect, getState, mergeState, setPassword, verifyPassword, hasPassword };
+async function readState() { return getState(); }
+
+async function replaceState(expected, next) {
+  return db.transaction(() => {
+    if (getState() !== expected) return false;
+    db.prepare('INSERT INTO state_blob (id, data, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at')
+      .run(next, new Date().toISOString());
+    return true;
+  }).immediate();
+}
+
+module.exports = { connect, getState, readState, replaceState, mergeState, setPassword, verifyPassword, hasPassword };

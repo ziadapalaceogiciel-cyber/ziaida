@@ -109,4 +109,24 @@ async function connect() {
   console.log('Connecté à MongoDB Atlas.');
 }
 
-module.exports = { connect, getState, mergeState, setPassword, verifyPassword, hasPassword };
+async function readState() {
+  const doc = await stateColl.findOne({ _id: 'blob' });
+  return doc?.data || '{}';
+}
+
+async function replaceState(expected, next) {
+  const updated = await stateColl.updateOne(
+    { _id: 'blob', data: expected }, { $set: { data: next, updatedAt: new Date() } });
+  if (updated.matchedCount) { cachedStateText = next; return true; }
+  if (expected !== '{}') return false;
+  try {
+    await stateColl.insertOne({ _id: 'blob', data: next, updatedAt: new Date() });
+    cachedStateText = next;
+    return true;
+  } catch (err) {
+    if (err.code === 11000) return false;
+    throw err;
+  }
+}
+
+module.exports = { connect, getState, readState, replaceState, mergeState, setPassword, verifyPassword, hasPassword };

@@ -4,7 +4,10 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3000
-      API_KEY: ${API_KEY}
+      PMS_ADMIN_NAME: "${PMS_ADMIN_NAME:-Admin}"
+      PMS_ADMIN_PASSWORD: "${PMS_ADMIN_PASSWORD:-}"
+      PMS_TABLET_PAIR_PASSWORD: "${PMS_TABLET_PAIR_PASSWORD:-}"
+      MONGODB_URI: "${MONGODB_URI:-}"
     volumes:
       - app_data:/app/data
     expose:
@@ -13,11 +16,13 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    environment:
+      DOMAIN: "${DOMAIN:?Définir DOMAIN dans .env}"
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
